@@ -594,9 +594,18 @@ export function getExplorerTxUrl(txHash: string): string {
   return `${base}/${txHash}`;
 }
 
+/**
+ * Explorer link for an on-chain address on the active network.
+ * Contract ids (C…) open the contract page; wallet accounts (G…, and muxed
+ * M… accounts) open the account page. The configured explorerUrl points at
+ * the transaction route, so its trailing `/tx` is replaced, not rewritten
+ * to `/contract` for every address.
+ */
 export function getExplorerAccountUrl(address: string): string {
-  const base = getNetworkConfig(getActiveNetwork()).explorerUrl.replace('/tx', '/contract');
-  return `${base}/${address}`;
+  const id = address.trim();
+  const root = getNetworkConfig(getActiveNetwork()).explorerUrl.replace(/\/tx\/?$/, "");
+  const kind = id.toUpperCase().startsWith("C") ? "contract" : "account";
+  return `${root}/${kind}/${encodeURIComponent(id)}`;
 }
 
 export function truncateAddress(address: string, chars = 4): string {
