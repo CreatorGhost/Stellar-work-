@@ -113,6 +113,7 @@
     "disconnectConsequenceReconnect": "You can reconnect at any time with the Connect Wallet button.",
     "yesDisconnect": "Yes, disconnect",
     "refreshBalance": "Refresh balance",
+    "balanceUnavailable": "Balance unavailable. Use refresh to try again.",
     "showFullAddress": "Show full wallet address",
     "showShortAddress": "Show shortened wallet address",
     "showFull": "Show full",

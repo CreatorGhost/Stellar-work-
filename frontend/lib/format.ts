@@ -1,3 +1,15 @@
+/**
+ * Converts a decimal XLM amount as returned by Horizon ("123.4567890") to
+ * stroops, so it can be formatted with {@link toXlm}.
+ */
+export function xlmToStroops(amount: string): bigint {
+  const match = /^(-?)(\d+)(?:\.(\d{1,7}))?$/.exec(amount.trim());
+  if (!match) throw new Error(`Invalid XLM amount: ${amount}`);
+  const [, sign, whole, fraction = ""] = match;
+  const stroops = BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+  return sign ? -stroops : stroops;
+}
+
 export function toXlm(stroops: string | number | bigint): string {
   const raw = typeof stroops === "bigint" ? stroops : BigInt(stroops);
   const isNegative = raw < 0n;

@@ -113,6 +113,7 @@
     "disconnectConsequenceReconnect": "Puedes volver a conectarte en cualquier momento con el botón Conectar billetera.",
     "yesDisconnect": "Sí, desconectar",
     "refreshBalance": "Actualizar saldo",
+    "balanceUnavailable": "Saldo no disponible. Usa actualizar para intentarlo de nuevo.",
     "showFullAddress": "Mostrar dirección completa de la billetera",
     "showShortAddress": "Mostrar dirección abreviada de la billetera",
     "showFull": "Mostrar completa",

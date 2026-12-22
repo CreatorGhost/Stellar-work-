@@ -22,7 +22,7 @@ import type { StellarNetwork } from "@/lib/network-config";
 import LegalConsentModal, { hasAcceptedLegal, acceptLegal } from "@/components/LegalConsentModal";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CONFIRM_KEYS } from "@/lib/confirm-prefs";
-import { toXlm } from "@/lib/format";
+import { toXlm, xlmToStroops } from "@/lib/format";
 import { checkConnectionRateLimit, recordConnectionSuccess, recordConnectionFailure } from "@/lib/connection-rate-limiter";
 
 // Storage keys
@@ -348,10 +348,12 @@ export function WalletButton() {
     if (!wallet) return;
     setFetchingBalance(true);
     try {
+      // Horizon returns a decimal XLM string, toXlm expects stroops.
       const bal = await getNativeBalance(wallet);
-      setBalance(toXlm(bal));
+      setBalance(toXlm(xlmToStroops(bal)));
     } catch {
-      setBalance("0.00");
+      // A failed lookup is not a zero balance (#1496): show it as unavailable.
+      setBalance(null);
     } finally {
       setFetchingBalance(false);
     }
@@ -392,6 +394,11 @@ export function WalletButton() {
         <div className="flex items-center gap-2 rounded-md bg-slate-100 px-3 py-1.5 text-xs text-slate-700">
           {fetchingBalance ? (
             <span className="h-4 w-12 animate-pulse rounded bg-slate-200" />
+          ) : balance === null ? (
+            <span className="font-semibold" title={t("balanceUnavailable")}>
+              — XLM
+              <span className="sr-only">{t("balanceUnavailable")}</span>
+            </span>
           ) : (
             <span className="font-semibold">{balance} XLM</span>
           )}

@@ -10,6 +10,7 @@ import {
   TransactionBuilder,
   xdr,
   Horizon,
+  NotFoundError,
 } from "@stellar/stellar-sdk";
 import {
   getAddress,
@@ -149,17 +150,61 @@ export async function getPublicKey(): Promise<string | null> {
   return addr.error ? null : addr.address;
 }
 
-export async function getNativeBalance(publicKey: string): Promise<string> {
-  try {
-    const horizonUrl = getNetworkConfig(getActiveNetwork()).horizonUrl;
-    const server = new Horizon.Server(horizonUrl);
-    const account = await server.loadAccount(publicKey);
-    const nativeBalance = account.balances.find((b) => b.asset_type === "native");
-    return nativeBalance ? nativeBalance.balance : "0";
-  } catch (e) {
-    console.error("Error fetching balance:", e);
-    return "0";
+/**
+ * Thrown by {@link getNativeBalance} when the balance could not be read
+ * (network failure, Horizon 5xx, rate limit, ...). Callers must not treat
+ * this as a zero balance.
+ */
+export class BalanceUnavailableError extends Error {
+  readonly publicKey: string;
+  readonly status?: number;
+
+  constructor(publicKey: string, cause: unknown) {
+    const status = horizonStatus(cause);
+    const reason = cause instanceof Error && cause.message ? cause.message : String(cause);
+    super(
+      `Could not load the XLM balance for ${publicKey}` +
+        (status ? ` (Horizon responded ${status})` : "") +
+        `: ${reason}`,
+    );
+    this.name = "BalanceUnavailableError";
+    this.publicKey = publicKey;
+    this.status = status;
+    (this as { cause?: unknown }).cause = cause;
   }
+}
+
+function horizonStatus(error: unknown): number | undefined {
+  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
+  return typeof status === "number" ? status : undefined;
+}
+
+/** Horizon answers 404 for an account that has never been funded. */
+function isUnfundedAccountError(error: unknown): boolean {
+  return error instanceof NotFoundError || horizonStatus(error) === 404;
+}
+
+/**
+ * Native (XLM) balance of `publicKey` on the active network.
+ *
+ * Returns `"0"` only when the balance is confirmed to be zero: Horizon reports
+ * the account as not found (unfunded) or it has no native balance line.
+ * Any other failure throws {@link BalanceUnavailableError} so callers can tell
+ * "no funds" apart from "could not check".
+ */
+export async function getNativeBalance(publicKey: string): Promise<string> {
+  const horizonUrl = getNetworkConfig(getActiveNetwork()).horizonUrl;
+  let account: Horizon.AccountResponse;
+  try {
+    const server = new Horizon.Server(horizonUrl);
+    account = await server.loadAccount(publicKey);
+  } catch (e) {
+    if (isUnfundedAccountError(e)) return "0";
+    console.error("Error fetching balance:", e);
+    throw new BalanceUnavailableError(publicKey, e);
+  }
+  const nativeBalance = account.balances.find((b) => b.asset_type === "native");
+  return nativeBalance ? nativeBalance.balance : "0";
 }
 
 export async function signTransaction(xdrValue: string): Promise<string> {
