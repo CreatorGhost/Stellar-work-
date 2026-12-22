@@ -2,6 +2,21 @@
 
 const RATE_LIMIT_STORAGE_KEY = "stellarwork:wallet-connection-attempts";
 
+export type ConnectionRateLimitCode = "rate_limited" | "captcha_failed";
+
+/** Thrown when a wallet connection is blocked by the client-side rate limiter. */
+export class ConnectionRateLimitError extends Error {
+  readonly code: ConnectionRateLimitCode;
+  readonly retryAfterSeconds?: number;
+
+  constructor(code: ConnectionRateLimitCode, message: string, retryAfterSeconds?: number) {
+    super(message);
+    this.name = "ConnectionRateLimitError";
+    this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
 interface ConnectionAttemptState {
   failures: number;
   lastAttemptTime: number;
@@ -36,7 +51,11 @@ export function checkConnectionRateLimit(): void {
 
   if (now < state.backoffUntil) {
     const remainingSeconds = Math.ceil((state.backoffUntil - now) / 1000);
-    throw new Error(`Too many connection attempts. Please try again in ${remainingSeconds} seconds.`);
+    throw new ConnectionRateLimitError(
+      "rate_limited",
+      `Too many connection attempts. Please try again in ${remainingSeconds} seconds.`,
+      remainingSeconds,
+    );
   }
 
   if (state.failures >= 3) {
@@ -45,7 +64,7 @@ export function checkConnectionRateLimit(): void {
     const num2 = Math.floor(Math.random() * 10);
     const answer = prompt(`Too many failed attempts. Please solve to continue: ${num1} + ${num2} = ?`);
     if (answer !== String(num1 + num2)) {
-      throw new Error("CAPTCHA failed. Connection blocked.");
+      throw new ConnectionRateLimitError("captcha_failed", "CAPTCHA failed. Connection blocked.");
     }
   }
 }

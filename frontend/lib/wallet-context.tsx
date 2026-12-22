@@ -23,13 +23,38 @@ import LegalConsentModal, { hasAcceptedLegal, acceptLegal } from "@/components/L
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { CONFIRM_KEYS } from "@/lib/confirm-prefs";
 import { toXlm } from "@/lib/format";
-import { checkConnectionRateLimit, recordConnectionSuccess, recordConnectionFailure } from "@/lib/connection-rate-limiter";
+import {
+  checkConnectionRateLimit,
+  ConnectionRateLimitError,
+  recordConnectionSuccess,
+  recordConnectionFailure,
+  type ConnectionRateLimitCode,
+} from "@/lib/connection-rate-limiter";
 
 // Storage keys
 const LAST_ACCOUNT_KEY = "stellarwork:last-connected-account";
 const WALLET_AUTO_RECONNECT_KEY = "stellarwork:wallet-auto-reconnect";
 const JOB_CACHE_PREFIX = "job-desc:";
 const WALLET_RECONNECT_TTL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * A wallet connection that was blocked by the rate limiter. Exposed through
+ * context so the UI can show it without a blocking window.alert (#1499).
+ */
+export interface WalletConnectionError {
+  code: ConnectionRateLimitCode;
+  message: string;
+  retryAfterSeconds?: number;
+}
+
+function toWalletConnectionError(error: unknown): WalletConnectionError | null {
+  if (!(error instanceof ConnectionRateLimitError)) return null;
+  return {
+    code: error.code,
+    message: error.message,
+    ...(error.retryAfterSeconds !== undefined ? { retryAfterSeconds: error.retryAfterSeconds } : {}),
+  };
+}
 
 interface WalletContextType {
   wallet: string | null;
@@ -40,6 +65,9 @@ interface WalletContextType {
   clearCachedData: () => void;
   refreshWalletNetwork: () => Promise<void>;
   isSwitching: boolean;
+  /** Last rate-limit error from connectWallet/switchAccount, or null. */
+  connectionError: WalletConnectionError | null;
+  clearConnectionError: () => void;
 }
 
 type WalletDisplayMode = "short" | "full";
@@ -58,6 +86,9 @@ const WalletContext = createContext<WalletContextType>({
   // eslint-disable-next-line @typescript-eslint/no-empty-function
   refreshWalletNetwork: async () => {},
   isSwitching: false,
+  connectionError: null,
+  // eslint-disable-next-line @typescript-eslint/no-empty-function
+  clearConnectionError: () => {},
 });
 
 /** Remove all wallet-specific cache entries from localStorage. */
@@ -138,6 +169,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
   const [walletNetwork, setWalletNetwork] = useState<StellarNetwork | null>(null);
   const [showLegalModal, setShowLegalModal] = useState(false);
   const [isSwitching, setIsSwitching] = useState(false);
+  const [connectionError, setConnectionError] = useState<WalletConnectionError | null>(null);
+  const clearConnectionError = useCallback(() => setConnectionError(null), []);
   const connectPromiseRef = useRef<Promise<string> | null>(null);
 
   const refreshWalletNetwork = useCallback(async () => {
@@ -234,11 +267,11 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     try {
       checkConnectionRateLimit();
     } catch (e) {
-      if (typeof window !== "undefined") {
-        alert(e instanceof Error ? e.message : String(e));
-      }
+      // Surface through context (non-blocking UI) and let callers handle it.
+      setConnectionError(toWalletConnectionError(e));
       throw e;
     }
+    setConnectionError(null);
 
     if (!connectPromiseRef.current) {
       connectPromiseRef.current = stellarConnectWallet().then((res) => {
@@ -282,6 +315,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setIsSwitching(true);
     try {
       checkConnectionRateLimit();
+      setConnectionError(null);
       // Re-request access so Freighter shows the account picker.
       const newKey = await stellarConnectWallet();
       recordConnectionSuccess();
@@ -293,9 +327,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
       await refreshWalletNetwork();
     } catch (err) {
       recordConnectionFailure();
-      if (typeof window !== "undefined" && err instanceof Error && err.message.includes("Too many")) {
-        alert(err.message);
-      }
+      const connectionErr = toWalletConnectionError(err);
+      if (connectionErr) setConnectionError(connectionErr);
       throw err;
     } finally {
       setIsSwitching(false);
@@ -313,6 +346,8 @@ export function WalletProvider({ children }: { children: ReactNode }) {
         clearCachedData,
         refreshWalletNetwork,
         isSwitching,
+        connectionError,
+        clearConnectionError,
       }}
     >
       {children}

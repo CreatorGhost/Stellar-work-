@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import { WalletProvider } from "@/lib/wallet-context";
 import { ToastProvider } from "@/components/ToastProvider";
+import WalletConnectionErrorToast from "@/components/WalletConnectionErrorToast";
 import { NotificationProvider } from "@/lib/notifications-context";
 import { MessagingProvider } from "@/lib/messaging-context";
 import { MeetingsProvider } from "@/lib/meetings-context";
@@ -232,6 +233,7 @@ export default async function RootLayout({
                             <OfflineIndicator />
                             <PWAInstallPrompt />
                             <WalletNetworkWarning />
+                            <WalletConnectionErrorToast />
                             <Navigation />
                             <ScrollRestorer />
                             <main
