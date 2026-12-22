@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { POST } from "../app/api/csp-report/route";
+import { MAX_REPORTS_PER_REQUEST, POST } from "../app/api/csp-report/route";
 import * as metrics from "../lib/metrics";
 
 describe("CSP Report Ingestion Route Handler", () => {
@@ -158,4 +158,65 @@ it("bounds the process-local window and resets at its exact boundary", async () 
   } finally {
     now.mockRestore();
   }
+});
+
+describe("CSP report batch cap", () => {
+  const report = { "effective-directive": "script-src", "blocked-uri": "inline" };
+  const batch = (size: number, ip: string) =>
+    new Request("https://fixture.test/api/csp-report", {
+      method: "POST",
+      headers: { "Content-Type": "application/reports+json", "x-real-ip": ip },
+      body: JSON.stringify(Array.from({ length: size }, () => report)),
+    });
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("caps batches at 20 reports", () => {
+    expect(MAX_REPORTS_PER_REQUEST).toBe(20);
+  });
+
+  it("processes a batch at the cap", async () => {
+    const recordSpy = vi.spyOn(metrics, "recordCspViolation");
+    const res = await POST(batch(MAX_REPORTS_PER_REQUEST, "192.0.2.51"));
+    expect(res.status).toBe(204);
+    expect(recordSpy).toHaveBeenCalledTimes(MAX_REPORTS_PER_REQUEST);
+  });
+
+  it("rejects a batch over the cap with 413 and records nothing", async () => {
+    const recordSpy = vi.spyOn(metrics, "recordCspViolation");
+    const res = await POST(batch(MAX_REPORTS_PER_REQUEST + 1, "192.0.2.52"));
+    expect(res.status).toBe(413);
+    expect(await res.text()).toContain(String(MAX_REPORTS_PER_REQUEST));
+    expect(recordSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects a body-size-legal flood of tiny reports", async () => {
+    const recordSpy = vi.spyOn(metrics, "recordCspViolation");
+    const body = JSON.stringify(Array.from({ length: 400 }, () => ({ "blocked-uri": "x" })));
+    expect(body.length).toBeLessThan(16 * 1024);
+    const res = await POST(
+      new Request("https://fixture.test/api/csp-report", {
+        method: "POST",
+        headers: { "x-real-ip": "192.0.2.53" },
+        body,
+      }),
+    );
+    expect(res.status).toBe(413);
+    expect(recordSpy).not.toHaveBeenCalled();
+  });
+
+  it("still accepts a single (non-array) report", async () => {
+    const recordSpy = vi.spyOn(metrics, "recordCspViolation");
+    const res = await POST(
+      new Request("https://fixture.test/api/csp-report", {
+        method: "POST",
+        headers: { "x-real-ip": "192.0.2.54" },
+        body: JSON.stringify(report),
+      }),
+    );
+    expect(res.status).toBe(204);
+    expect(recordSpy).toHaveBeenCalledTimes(1);
+  });
 });

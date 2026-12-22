@@ -44,7 +44,9 @@ browser ──POST /api/metrics──▶ Next.js server (in-memory registry)
 - [`frontend/app/api/metrics/route.ts`](../frontend/app/api/metrics/route.ts) serves `GET`
   (scrape) and accepts `POST` (browser beacon).
 - [`frontend/app/api/csp-report/route.ts`](../frontend/app/api/csp-report/route.ts) ingests
-  browser CSP violations and records them as metrics.
+  browser CSP violations and records them as metrics. A request body is capped at 16 KB
+  (`413`), and a batched (array) body at `MAX_REPORTS_PER_REQUEST` = 20 reports; a larger
+  batch is rejected with `413` before any report is processed.
 
 > **Counters are per-process and in memory.** They reset on deploy and each replica holds
 > its own values. Scrape every replica and aggregate in PromQL (`sum by (...)`), and prefer
